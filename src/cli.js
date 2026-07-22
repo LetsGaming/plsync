@@ -317,15 +317,31 @@ async function listFiles(root, prefix = "") {
 /**
  * Copies an allowlist of paths plus a stripped config into a fresh directory,
  * then re-reads the result and refuses to hand it over if anything sensitive
- * slipped in. The check is worth its cost: the failure it guards against gives
+ * slipped in. That check is worth its cost: the mistake it guards against gives
  * away your YouTube account.
+ *
+ * Runs without validating the config, like `setup` and for the same reason:
+ * what it produces is a config for someone else, so the state of your own pairs
+ * has no bearing on whether it can do its job.
  */
-async function commandShare(config, logger, outDir) {
+async function commandShare(logger, { configPath, outDir }) {
 	const source = process.cwd();
 	const target = resolve(outDir ?? "plsync-share");
 
-	if (!config.youtube.clientId || !config.youtube.clientSecret) {
-		logger.error("No Google credentials to share. Put them in config.json first (see README).");
+	const stored = await readJson(resolve(configPath ?? "config.json"), null);
+	const raw = (stored.ok ? stored.value : null) ?? {};
+	const credentials = {
+		clientId: process.env.GOOGLE_CLIENT_ID ?? raw.youtube?.clientId,
+		clientSecret: process.env.GOOGLE_CLIENT_SECRET ?? raw.youtube?.clientSecret,
+		redirectUri: process.env.GOOGLE_REDIRECT_URI ?? raw.youtube?.redirectUri,
+	};
+
+	if (!credentials.clientId || !credentials.clientSecret) {
+		logger.error(
+			"No Google credentials to share.\n" +
+				"Expected GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env, or\n" +
+				'youtube.clientId and youtube.clientSecret in config.json.',
+		);
 		return EXIT_CODE.USAGE;
 	}
 
@@ -339,14 +355,10 @@ async function commandShare(config, logger, outDir) {
 			logger.debug("nothing to copy", { path });
 		}
 	}
-	await writeJson(join(target, "config.json"), buildSharedConfig(config.raw ?? {}, {
-			credentials: {
-				clientId: config.youtube.clientId,
-				clientSecret: config.youtube.clientSecret,
-				redirectUri: config.youtube.redirectUri,
-			},
-			dailyUnits: config.youtube.dailyUnits,
-		}));
+	await writeJson(
+		join(target, "config.json"),
+		buildSharedConfig(raw, { credentials, dailyUnits: raw.youtube?.dailyUnits }),
+	);
 
 	const offenders = findForbidden(await listFiles(target));
 	if (offenders.length > 0) {
@@ -398,8 +410,12 @@ async function main(argv) {
 		// No .env file present: environment variables are expected to be set already.
 	}
 
-	if (command === "setup") {
-		return commandSetup(parsed.values.config, createLogger({ level: parsed.values.log ?? "info" }));
+	// Both of these exist to produce a valid config, so neither can require one.
+	if (command === "setup" || command === "share") {
+		const logger = createLogger({ level: parsed.values.log ?? "info" });
+		return command === "setup"
+			? commandSetup(parsed.values.config, logger)
+			: commandShare(logger, { configPath: parsed.values.config, outDir: parsed.values.out });
 	}
 
 	const config = await loadConfig({ configPath: parsed.values.config });
@@ -422,8 +438,6 @@ async function main(argv) {
 			});
 		case "status":
 			return commandStatus(config.value, logger);
-		case "share":
-			return commandShare(config.value, logger, parsed.values.out);
 		case "debug-embed":
 			return commandDebugEmbed(target, config.value, logger);
 		case "quota": {
