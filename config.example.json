@@ -1,0 +1,26 @@
+{
+  "dataDir": "./data",
+  "logLevel": "info",
+  "resolvers": ["ytmusic", "ytdata"],
+  "matching": {
+    "minScore": 0.62,
+    "durationToleranceMs": 8000
+  },
+  "safety": {
+    "maxDeleteRatio": 0.25,
+    "minDeletesAllowed": 5
+  },
+  "youtube": {
+    "dailyUnits": 10000,
+    "dailySearchCalls": 100
+  },
+  "pairs": [
+    {
+      "name": "main",
+      "spotifyPlaylistId": "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M",
+      "youtubePlaylistId": "https://music.youtube.com/playlist?list=PLxxxxxxxxxxxxxxxxxxxxxxx",
+      "direction": "both",
+      "propagateDeletes": true
+    }
+  ]
+}

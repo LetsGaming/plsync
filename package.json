@@ -1,0 +1,20 @@
+{
+  "name": "spotify-ytmusic-sync",
+  "version": "1.0.0",
+  "description": "Two-way playlist sync between Spotify and YouTube Music. Works on free accounts.",
+  "type": "module",
+  "engines": { "node": ">=20.10" },
+  "bin": { "plsync": "./src/cli.js" },
+  "scripts": {
+    "sync": "node src/cli.js sync",
+    "login:spotify": "node src/cli.js login spotify",
+    "login:youtube": "node src/cli.js login youtube",
+    "status": "node src/cli.js status",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "ytmusic-api": "^5.3.1"
+  },
+  "license": "MIT",
+  "private": true
+}
