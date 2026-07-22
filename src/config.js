@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 
-import { DIRECTION, ERROR_CODE, RESOLVER, SPOTIFY, YOUTUBE } from "./constants.js";
+import { DIRECTION, ERROR_CODE, RESOLVER, SPOTIFY, SPOTIFY_SOURCE, YOUTUBE } from "./constants.js";
 import { fail, ok } from "./core/result.js";
 import { readJson } from "./infra/jsonStore.js";
 
@@ -68,12 +68,31 @@ export async function loadConfig({ configPath = "config.json", env = process.env
 	const raw = file.value;
 	const errors = [];
 
-	if (!env.SPOTIFY_CLIENT_ID) errors.push("SPOTIFY_CLIENT_ID is not set");
+	const spotifySource = raw.spotify?.source ?? SPOTIFY_SOURCE.PUBLIC;
+	if (!Object.values(SPOTIFY_SOURCE).includes(spotifySource)) {
+		errors.push(`spotify.source must be one of ${Object.values(SPOTIFY_SOURCE).join(", ")}`);
+	}
+	// The public reader needs no credentials; the API reader cannot work without them.
+	if (spotifySource === SPOTIFY_SOURCE.API && !env.SPOTIFY_CLIENT_ID) {
+		errors.push("SPOTIFY_CLIENT_ID is not set (required for spotify.source \"api\")");
+	}
 	if (!env.GOOGLE_CLIENT_ID) errors.push("GOOGLE_CLIENT_ID is not set");
 	if (!env.GOOGLE_CLIENT_SECRET) errors.push("GOOGLE_CLIENT_SECRET is not set");
 	if (!Array.isArray(raw.pairs) || raw.pairs.length === 0) errors.push("config.pairs must list at least one pair");
 
 	const pairs = (Array.isArray(raw.pairs) ? raw.pairs : []).map((pair, index) => validatePair(pair, index, errors));
+
+	// A read-only source cannot service a pair that writes back to Spotify.
+	if (spotifySource === SPOTIFY_SOURCE.PUBLIC) {
+		for (const pair of pairs) {
+			if (pair.direction !== DIRECTION.TO_YOUTUBE) {
+				errors.push(
+					`pair "${pair.name}" uses direction "${pair.direction}", but spotify.source "public" is read-only. ` +
+						`Set direction to "${DIRECTION.TO_YOUTUBE}".`,
+				);
+			}
+		}
+	}
 
 	const names = new Set();
 	for (const pair of pairs) {
@@ -92,6 +111,7 @@ export async function loadConfig({ configPath = "config.json", env = process.env
 		dataDir: resolve(raw.dataDir ?? "./data"),
 		logLevel: env.LOG_LEVEL ?? raw.logLevel ?? "info",
 		spotify: {
+			source: spotifySource,
 			clientId: env.SPOTIFY_CLIENT_ID,
 			redirectUri: env.SPOTIFY_REDIRECT_URI ?? raw.spotify?.redirectUri ?? SPOTIFY.DEFAULT_REDIRECT_URI,
 		},

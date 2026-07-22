@@ -7,10 +7,13 @@ import { createSpotifyAuth } from "./auth/spotifyAuth.js";
 import { createTokenStore } from "./auth/tokenStore.js";
 import { createResolverChain } from "./adapters/resolvers/index.js";
 import { createSpotifyPlaylistAdapter } from "./adapters/spotifyPlaylist.js";
+import { createSpotifyPublicAdapter } from "./adapters/spotifyPublicPlaylist.js";
 import { createYoutubePlaylistAdapter } from "./adapters/youtubePlaylist.js";
-import { loadConfig } from "./config.js";
-import { EXIT_CODE, PLATFORM, STORE } from "./constants.js";
+import { extractSpotifyPlaylistId, loadConfig } from "./config.js";
+import { EXIT_CODE, PLATFORM, SPOTIFY_SOURCE, STORE } from "./constants.js";
 import { describeError } from "./core/result.js";
+import { describeTrack } from "./core/track.js";
+import { extractJsonIslands, parseEmbedPage } from "./adapters/spotifyPublicParse.js";
 import { createAuthorizedClient } from "./infra/authorizedClient.js";
 import { createHttpClient } from "./infra/httpClient.js";
 import { createLogger } from "./infra/logger.js";
@@ -32,6 +35,7 @@ Usage:
   plsync sync [options]          sync every configured pair
   plsync status                  show snapshot + cache stats
   plsync quota                   show today's YouTube budget
+  plsync debug-embed <id>        dump what the public Spotify reader sees
 
 Options:
   --pair <name>    only sync the named pair
@@ -65,10 +69,14 @@ function buildContext(config, logger) {
 		limits: { dailyUnits: config.youtube.dailyUnits, dailySearchCalls: config.youtube.dailySearchCalls },
 	});
 
-	const spotify = createSpotifyPlaylistAdapter({
-		client: createAuthorizedClient({ http, auth: spotifyAuth }),
-		logger,
-	});
+	// One registry decision: which Spotify reader this install uses.
+	const spotify =
+		config.spotify.source === SPOTIFY_SOURCE.PUBLIC
+			? createSpotifyPublicAdapter({ http, logger })
+			: createSpotifyPlaylistAdapter({
+					client: createAuthorizedClient({ http, auth: spotifyAuth }),
+					logger,
+				});
 	const youtube = createYoutubePlaylistAdapter({
 		client: createAuthorizedClient({ http, auth: googleAuth }),
 		quota,
@@ -83,6 +91,10 @@ function buildContext(config, logger) {
 }
 
 async function commandLogin(target, config, logger) {
+	if (target === PLATFORM.SPOTIFY && config.spotify.source === SPOTIFY_SOURCE.PUBLIC) {
+		logger.print('spotify.source is "public"; no Spotify login is needed or possible.');
+		return EXIT_CODE.OK;
+	}
 	if (target !== PLATFORM.SPOTIFY && target !== PLATFORM.YOUTUBE) {
 		logger.error(`Unknown login target "${target ?? ""}" (expected spotify or youtube)`);
 		return EXIT_CODE.USAGE;
@@ -184,6 +196,53 @@ async function commandStatus(config, logger) {
 	return EXIT_CODE.OK;
 }
 
+/**
+ * Diagnostic for when Spotify reshapes the embed page: shows what the parser
+ * found so the shape can be fixed without guessing.
+ */
+async function commandDebugEmbed(playlistId, config, logger) {
+	if (!playlistId) {
+		logger.error("Usage: plsync debug-embed <playlist id or URL>");
+		return EXIT_CODE.USAGE;
+	}
+	const id = extractSpotifyPlaylistId(playlistId);
+	if (!id) {
+		logger.error(`"${playlistId}" is not a Spotify playlist id or URL`);
+		return EXIT_CODE.USAGE;
+	}
+
+	const http = createHttpClient({ logger });
+	const adapter = createSpotifyPublicAdapter({ http, logger });
+
+	const html = await adapter.fetchEmbedHtml(id);
+	if (!html.ok) {
+		logger.error(`Could not fetch the embed page: ${describeError(html.error)}`);
+		return EXIT_CODE.FAILURE;
+	}
+
+	const islands = extractJsonIslands(html.value);
+	logger.print(`html bytes: ${html.value.length}`);
+	logger.print(`json islands: ${islands.length}`);
+
+	const parsed = parseEmbedPage(html.value);
+	if (!parsed.ok) {
+		logger.print(`parse failed: ${describeError(parsed.error)}`);
+		logger.print("top-level keys per island:");
+		for (const island of islands) {
+			logger.print(`  ${Object.keys(island ?? {}).join(", ")}`);
+		}
+		return EXIT_CODE.FAILURE;
+	}
+
+	logger.print(`declared total: ${parsed.value.declaredTotal ?? "unknown"}`);
+	logger.print(`tracks parsed: ${parsed.value.tracks.length}`);
+	logger.print(`anonymous token: ${parsed.value.token ? "present" : "absent"}`);
+	for (const track of parsed.value.tracks.slice(0, 5)) {
+		logger.print(`  ${describeTrack(track)} [${track.durationMs ?? "?"}ms]`);
+	}
+	return EXIT_CODE.OK;
+}
+
 async function main(argv) {
 	let parsed;
 	try {
@@ -237,6 +296,8 @@ async function main(argv) {
 			});
 		case "status":
 			return commandStatus(config.value, logger);
+		case "debug-embed":
+			return commandDebugEmbed(target, config.value, logger);
 		case "quota": {
 			const quota = createQuotaLedger({
 				dataDir: config.value.dataDir,

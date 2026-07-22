@@ -119,6 +119,17 @@ export const STORE = Object.freeze({
 	tokenFile: (platform) => `tokens.${platform}.json`,
 });
 
+/**
+ * How the Spotify side is read. "api" needs a developer app, which since
+ * February 2026 needs the app owner to hold Premium. "public" reads the
+ * anonymous embed page instead: no app, no Premium, but read-only and
+ * public playlists only.
+ */
+export const SPOTIFY_SOURCE = Object.freeze({
+	API: "api",
+	PUBLIC: "public",
+});
+
 export const RESOLVER = Object.freeze({
 	YTMUSIC: "ytmusic",
 	YTDATA: "ytdata",

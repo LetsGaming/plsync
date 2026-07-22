@@ -1,6 +1,9 @@
 {
   "dataDir": "./data",
   "logLevel": "info",
+  "spotify": {
+    "source": "public"
+  },
   "resolvers": ["ytmusic", "ytdata"],
   "matching": {
     "minScore": 0.62,
@@ -19,7 +22,7 @@
       "name": "main",
       "spotifyPlaylistId": "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M",
       "youtubePlaylistId": "https://music.youtube.com/playlist?list=PLxxxxxxxxxxxxxxxxxxxxxxx",
-      "direction": "both",
+      "direction": "to-youtube",
       "propagateDeletes": true
     }
   ]
