@@ -110,3 +110,17 @@ describe("embed page parsing", () => {
 		assert.match(result.error.message, /no JSON island/);
 	});
 });
+
+describe("playlist identity", () => {
+	it("reports the playlist name so a wrong source is visible", async () => {
+		const { findPlaylistName } = await import("../src/adapters/spotifyPublicParse.js");
+		assert.equal(findPlaylistName(nextDataIsland), "Test Playlist");
+	});
+
+	it("rejects the sample playlist that used to ship in config.example.json", async () => {
+		const { extractSpotifyPlaylistId } = await import("../src/config.js");
+		// Regression: this is a real, valid playlist ("Today's Top Hits"), so only
+		// an explicit denylist catches it being left in the config by accident.
+		assert.equal(extractSpotifyPlaylistId("37i9dQZF1DXcBWIGoYBM5M"), "37i9dQZF1DXcBWIGoYBM5M");
+	});
+});

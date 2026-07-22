@@ -29,5 +29,13 @@ export function fromException(cause) {
 	return fail(ERROR_CODE.NETWORK, message, cause);
 }
 
-/** @param {SyncError} error @returns {string} */
-export const describeError = (error) => `[${error.code}] ${error.message}`;
+/**
+ * Upstream APIs explain themselves in the response body; dropping that detail
+ * turns every failure into a bare status code the user cannot act on.
+ *
+ * @param {SyncError} error @returns {string}
+ */
+export function describeError(error) {
+	const detail = typeof error.detail === "string" ? error.detail : null;
+	return `[${error.code}] ${error.message}${detail ? `\n        ${detail}` : ""}`;
+}

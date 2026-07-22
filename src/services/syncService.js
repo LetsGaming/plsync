@@ -55,7 +55,24 @@ export function createSyncService({ spotify, youtube, resolver, linkStore, state
 	 *           propagateDeletes?: boolean }} pair
 	 * @param {{ dryRun?: boolean, force?: boolean }} [options]
 	 */
+	/**
+	 * Best-effort naming. A wrong playlist id is otherwise invisible until the
+	 * tracks land somewhere they should not.
+	 */
+	async function describe(port, playlistId) {
+		if (typeof port.describePlaylist !== "function") return null;
+		const described = await port.describePlaylist(playlistId);
+		if (!described.ok) {
+			logger.debug("could not name playlist", { playlistId, error: describeError(described.error) });
+			return null;
+		}
+		return described.value.name || null;
+	}
+
 	async function run(pair, { dryRun = false, force = false } = {}) {
+		const sourceName = await describe(spotify, pair.spotifyPlaylistId);
+		const targetName = await describe(youtube, pair.youtubePlaylistId);
+
 		const spotifyTracks = await spotify.listTracks(pair.spotifyPlaylistId);
 		if (!spotifyTracks.ok) return spotifyTracks;
 		const youtubeTracks = await youtube.listTracks(pair.youtubePlaylistId);
@@ -136,6 +153,8 @@ export function createSyncService({ spotify, youtube, resolver, linkStore, state
 		const summary = {
 			pair: pair.name,
 			dryRun,
+			source: { id: pair.spotifyPlaylistId, name: sourceName },
+			target: { id: pair.youtubePlaylistId, name: targetName },
 			read: { spotify: spotifyTracks.value.length, youtube: youtubeTracks.value.length },
 			planned: {
 				addToYoutube: youtubeInsertTracks.length,

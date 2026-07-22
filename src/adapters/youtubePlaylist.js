@@ -1,5 +1,5 @@
 import { ERROR_CODE, PLATFORM, YOUTUBE } from "../constants.js";
-import { ok } from "../core/result.js";
+import { fail, ok } from "../core/result.js";
 import { createTrack, parseIsoDurationMs } from "../core/track.js";
 import { emptyWriteReport } from "./playlistPort.js";
 
@@ -165,11 +165,24 @@ export function createYoutubePlaylistAdapter({ client, quota, logger }) {
 		return ok(report);
 	}
 
+	/** Confirms which playlist is being written to. Costs one unit. */
+	async function describePlaylist(playlistId) {
+		const response = await metered(
+			YOUTUBE.QUOTA.COST.LIST,
+			`${YOUTUBE.API_BASE}/playlists?part=snippet&id=${encodeURIComponent(playlistId)}`,
+		);
+		if (!response.ok) return response;
+		const found = response.value.items?.[0];
+		if (!found) return fail(ERROR_CODE.NOT_FOUND, `YouTube playlist ${playlistId} not found or not yours`);
+		return ok({ id: found.id, name: found.snippet?.title ?? "" });
+	}
+
 	return {
 		platform: PLATFORM.YOUTUBE,
 		listTracks,
 		addTracks,
 		removeTracks,
+		describePlaylist,
 		metered,
 	};
 }

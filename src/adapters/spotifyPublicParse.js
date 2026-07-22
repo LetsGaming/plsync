@@ -79,6 +79,24 @@ export function findAnonymousToken(root) {
 	return null;
 }
 
+/**
+ * The playlist's own name. Reading the wrong playlist is otherwise silent, so
+ * every read reports what it actually opened.
+ *
+ * @param {unknown} root @returns {string|null}
+ */
+export function findPlaylistName(root) {
+	for (const node of walk(root)) {
+		if (Array.isArray(node) || node === null) continue;
+		const name = node.name ?? node.title;
+		if (typeof name !== "string" || name.trim() === "") continue;
+		const looksLikePlaylist =
+			node.type === "playlist" || Array.isArray(node.trackList) || Array.isArray(node.items);
+		if (looksLikePlaylist) return name;
+	}
+	return null;
+}
+
 /** Total track count, used to detect a truncated embed rather than trusting it. */
 export function findDeclaredTotal(root) {
 	for (const node of walk(root)) {
@@ -138,12 +156,14 @@ export function parseEmbedPage(html) {
 	let tracks = [];
 	let token = null;
 	let declaredTotal = null;
+	let name = null;
 
 	for (const island of islands) {
 		const found = findTrackList(island);
 		if (found.length > tracks.length) tracks = found;
 		token ??= findAnonymousToken(island);
 		declaredTotal ??= findDeclaredTotal(island);
+		name ??= findPlaylistName(island);
 	}
 
 	if (tracks.length === 0) {
@@ -153,5 +173,5 @@ export function parseEmbedPage(html) {
 		);
 	}
 
-	return ok({ tracks: tracks.map(toTrack).filter(Boolean), token, declaredTotal });
+	return ok({ name, tracks: tracks.map(toTrack).filter(Boolean), token, declaredTotal });
 }

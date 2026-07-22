@@ -153,7 +153,9 @@ async function commandSync(config, logger, options) {
 
 function printSummary(summary, logger) {
 	const { read, planned, applied } = summary;
-	logger.print(`   read: spotify ${read.spotify}, youtube ${read.youtube}`);
+	const label = (side, count) => `${side.name ? `"${side.name}"` : side.id} (${count})`;
+	logger.print(`   from spotify ${label(summary.source, read.spotify)}`);
+	logger.print(`   to   youtube ${label(summary.target, read.youtube)}`);
 
 	if (summary.dryRun) {
 		for (const [label, items] of Object.entries(summary.plan)) {
@@ -234,6 +236,7 @@ async function commandDebugEmbed(playlistId, config, logger) {
 		return EXIT_CODE.FAILURE;
 	}
 
+	logger.print(`playlist name: ${parsed.value.name ?? "unknown"}`);
 	logger.print(`declared total: ${parsed.value.declaredTotal ?? "unknown"}`);
 	logger.print(`tracks parsed: ${parsed.value.tracks.length}`);
 	logger.print(`anonymous token: ${parsed.value.token ? "present" : "absent"}`);

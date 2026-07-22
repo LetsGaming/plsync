@@ -98,3 +98,18 @@ describe("checkDeleteSafety", () => {
 		assert.equal(checkDeleteSafety(plan, 4).allowed, true);
 	});
 });
+
+describe("youtube playlist id handling", () => {
+	it("unwraps the YouTube Music 'VL' browse prefix", async () => {
+		const { extractYoutubePlaylistId } = await import("../src/config.js");
+		assert.equal(extractYoutubePlaylistId("VLPLabc123def456"), "PLabc123def456");
+	});
+
+	it("pulls list= out of a URL and ignores other params", async () => {
+		const { extractYoutubePlaylistId } = await import("../src/config.js");
+		assert.equal(
+			extractYoutubePlaylistId("https://music.youtube.com/playlist?list=PLreal1234567&si=xyz"),
+			"PLreal1234567",
+		);
+	});
+});

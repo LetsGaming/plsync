@@ -20,7 +20,7 @@
   "pairs": [
     {
       "name": "main",
-      "spotifyPlaylistId": "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M",
+      "spotifyPlaylistId": "PASTE_YOUR_SPOTIFY_PLAYLIST_URL_HERE",
       "youtubePlaylistId": "https://music.youtube.com/playlist?list=PLxxxxxxxxxxxxxxxxxxxxxxx",
       "direction": "to-youtube",
       "propagateDeletes": true

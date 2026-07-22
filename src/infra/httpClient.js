@@ -93,11 +93,38 @@ export function createHttpClient({ logger, timeoutMs = HTTP.TIMEOUT_MS, maxRetri
 				continue;
 			}
 
-			return fail(code, `${method} ${new URL(url).pathname} failed with ${response.status}`, body ?? text);
+			const explanation = upstreamMessage(body ?? text);
+			return fail(
+				code,
+				`${method} ${new URL(url).pathname} failed with ${response.status}` +
+					(explanation ? `: ${explanation}` : ""),
+				body ?? text,
+			);
 		}
 	}
 
 	return { request };
+}
+
+/**
+ * Google and Spotify both nest the useful part of an error in the body. Pull it
+ * out so the top-level message says what is actually wrong.
+ *
+ * @param {unknown} body @returns {string|null}
+ */
+function upstreamMessage(body) {
+	if (typeof body === "string") return body.trim().slice(0, 300) || null;
+	if (body === null || typeof body !== "object") return null;
+
+	const error = body.error;
+	if (typeof error === "string") return error;
+	if (!error || typeof error !== "object") return null;
+
+	const reason = error.errors?.[0]?.reason;
+	const location = error.errors?.[0]?.location;
+	return [error.message, reason ? `(reason: ${reason}${location ? `, at: ${location}` : ""})` : null]
+		.filter(Boolean)
+		.join(" ");
 }
 
 function safeParse(text) {

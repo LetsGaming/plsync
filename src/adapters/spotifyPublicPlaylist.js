@@ -103,6 +103,15 @@ export function createSpotifyPublicAdapter({ http, logger }) {
 		return ok(tracks);
 	}
 
+	/** Names the playlist so a misconfigured source shows up in the run output. */
+	async function describePlaylist(playlistId) {
+		const html = await fetchEmbedHtml(playlistId);
+		if (!html.ok) return html;
+		const parsed = parseEmbedPage(html.value);
+		if (!parsed.ok) return parsed;
+		return ok({ id: playlistId, name: parsed.value.name, trackCount: parsed.value.tracks.length });
+	}
+
 	const readOnly = (action) =>
 		Promise.resolve(
 			ok({
@@ -125,6 +134,7 @@ export function createSpotifyPublicAdapter({ http, logger }) {
 		name: "spotify-public",
 		readOnly: true,
 		listTracks,
+		describePlaylist,
 		addTracks: () => readOnly("add tracks"),
 		removeTracks: () => readOnly("remove tracks"),
 		/** No search without an app; the planner never needs it in to-youtube mode. */

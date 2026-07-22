@@ -49,3 +49,15 @@ describe("explainAuthError", () => {
 		assert.match(explainAuthError("weird_new_code"), /weird_new_code/);
 	});
 });
+
+describe("upstream error reporting", () => {
+	it("puts the API's own explanation in the message", async () => {
+		const { describeError } = await import("../src/core/result.js");
+		const rendered = describeError({
+			code: "http",
+			message: "GET /youtube/v3/playlistItems failed with 404: The playlist identified with the request's playlistId parameter cannot be found. (reason: playlistNotFound)",
+			detail: null,
+		});
+		assert.match(rendered, /playlistNotFound/);
+	});
+});

@@ -12,6 +12,13 @@ import { readJson } from "./infra/jsonStore.js";
  */
 
 const SPOTIFY_ID_PATTERN = /^[A-Za-z0-9]{22}$/;
+/**
+ * Ids that must never reach a real sync. The first is Spotify's "Today's Top
+ * Hits", which earlier versions of config.example.json used as sample data: it
+ * is a valid playlist, so nothing else would have caught it, and leaving it in
+ * place silently syncs 50 chart songs instead of your own.
+ */
+const SPOTIFY_SAMPLE_IDS = new Set(["37i9dQZF1DXcBWIGoYBM5M"]);
 
 /** Accepts a raw id, a spotify: URI, or a share URL. */
 export function extractSpotifyPlaylistId(value) {
@@ -21,14 +28,49 @@ export function extractSpotifyPlaylistId(value) {
 	return match ? match[1] : null;
 }
 
+const YOUTUBE_PLAYLIST_ID = /^[A-Za-z0-9_-]{12,}$/;
+/** System playlists YouTube refuses to modify through the Data API. */
+const YOUTUBE_SYSTEM_PLAYLISTS = new Set(["LM", "WL", "HL"]);
+const EXAMPLE_PLACEHOLDER = /^PLx{4,}$/i;
+
 /** Accepts a raw id or any YouTube/YouTube Music URL carrying ?list=. */
 export function extractYoutubePlaylistId(value) {
 	if (!value) return null;
-	if (!value.includes("://")) return value;
-	try {
-		return new URL(value).searchParams.get("list");
-	} catch {
-		return null;
+	let id = value;
+	if (value.includes("://")) {
+		try {
+			id = new URL(value).searchParams.get("list") ?? "";
+		} catch {
+			return null;
+		}
+	}
+	// YouTube Music browse ids prefix the real playlist id with "VL".
+	if (id.startsWith("VL")) id = id.slice(2);
+	return id || null;
+}
+
+/** @param {string|null} id @param {string} where @param {string[]} errors */
+function validateYoutubePlaylistId(id, where, errors) {
+	if (!id) {
+		errors.push(`${where}.youtubePlaylistId is missing or has no "list=" parameter`);
+		return;
+	}
+	if (EXAMPLE_PLACEHOLDER.test(id)) {
+		errors.push(`${where}.youtubePlaylistId is still the example placeholder; put your real playlist there`);
+		return;
+	}
+	if (YOUTUBE_SYSTEM_PLAYLISTS.has(id)) {
+		errors.push(
+			`${where}.youtubePlaylistId "${id}" is a system playlist (Liked Music / Watch Later). ` +
+				"The Data API cannot modify these - create a normal playlist instead.",
+		);
+		return;
+	}
+	if (!YOUTUBE_PLAYLIST_ID.test(id)) {
+		errors.push(
+			`${where}.youtubePlaylistId "${id}" does not look like a playlist id. ` +
+				"Open the playlist in YouTube Music and copy the list= value out of the URL.",
+		);
 	}
 }
 
@@ -39,8 +81,15 @@ function validatePair(raw, index, errors) {
 	const direction = raw.direction ?? DIRECTION.BOTH;
 
 	if (!raw.name) errors.push(`${where}.name is required`);
-	if (!spotifyPlaylistId) errors.push(`${where}.spotifyPlaylistId is not a valid playlist id or URL`);
-	if (!youtubePlaylistId) errors.push(`${where}.youtubePlaylistId is not a valid playlist id or URL`);
+	if (!spotifyPlaylistId) {
+		errors.push(`${where}.spotifyPlaylistId is not a valid playlist id or URL`);
+	} else if (SPOTIFY_SAMPLE_IDS.has(spotifyPlaylistId)) {
+		errors.push(
+			`${where}.spotifyPlaylistId is still the sample playlist (Spotify's "Today's Top Hits"). ` +
+				"Replace it with your own playlist URL.",
+		);
+	}
+	validateYoutubePlaylistId(youtubePlaylistId, where, errors);
 	if (!Object.values(DIRECTION).includes(direction)) {
 		errors.push(`${where}.direction must be one of ${Object.values(DIRECTION).join(", ")}`);
 	}
