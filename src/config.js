@@ -49,55 +49,56 @@ export function extractYoutubePlaylistId(value) {
 	return id || null;
 }
 
-/** @param {string|null} id @param {string} where @param {string[]} errors */
-function validateYoutubePlaylistId(id, where, errors) {
-	if (!id) {
-		errors.push(`${where}.youtubePlaylistId is missing or has no "list=" parameter`);
-		return;
+/**
+ * Shared by the config loader and the setup wizard so both reject the same
+ * things, with the same wording.
+ *
+ * @param {string|null|undefined} value @returns {string|null} the problem, or null if fine
+ */
+export function spotifyPlaylistProblem(value) {
+	const id = extractSpotifyPlaylistId(value);
+	if (!id) return "not a valid Spotify playlist id or URL";
+	if (SPOTIFY_SAMPLE_IDS.has(id)) {
+		return "that is the sample playlist (Spotify's \"Today's Top Hits\"), not yours";
 	}
-	if (EXAMPLE_PLACEHOLDER.test(id)) {
-		errors.push(`${where}.youtubePlaylistId is still the example placeholder; put your real playlist there`);
-		return;
-	}
-	if (YOUTUBE_SYSTEM_PLAYLISTS.has(id)) {
-		errors.push(
-			`${where}.youtubePlaylistId "${id}" is a system playlist (Liked Music / Watch Later). ` +
-				"The Data API cannot modify these - create a normal playlist instead.",
-		);
-		return;
-	}
-	if (!YOUTUBE_PLAYLIST_ID.test(id)) {
-		errors.push(
-			`${where}.youtubePlaylistId "${id}" does not look like a playlist id. ` +
-				"Open the playlist in YouTube Music and copy the list= value out of the URL.",
-		);
-	}
+	return null;
 }
 
+/** @param {string|null|undefined} value @returns {string|null} */
+export function youtubePlaylistProblem(value) {
+	const id = extractYoutubePlaylistId(value);
+	if (!id) return 'missing, or the URL has no "list=" parameter';
+	if (EXAMPLE_PLACEHOLDER.test(id)) return "still the example placeholder";
+	if (YOUTUBE_SYSTEM_PLAYLISTS.has(id)) {
+		return `"${id}" is a system playlist (Liked Music / Watch Later); the API cannot modify these`;
+	}
+	if (!YOUTUBE_PLAYLIST_ID.test(id)) {
+		return `"${id}" does not look like a playlist id; copy the list= value out of the YouTube Music URL`;
+	}
+	return null;
+}
+
+/** @returns {object} the normalised pair; problems are appended to `errors` */
 function validatePair(raw, index, errors) {
 	const where = `pairs[${index}]`;
-	const spotifyPlaylistId = extractSpotifyPlaylistId(raw.spotifyPlaylistId);
-	const youtubePlaylistId = extractYoutubePlaylistId(raw.youtubePlaylistId);
 	const direction = raw.direction ?? DIRECTION.BOTH;
 
 	if (!raw.name) errors.push(`${where}.name is required`);
-	if (!spotifyPlaylistId) {
-		errors.push(`${where}.spotifyPlaylistId is not a valid playlist id or URL`);
-	} else if (SPOTIFY_SAMPLE_IDS.has(spotifyPlaylistId)) {
-		errors.push(
-			`${where}.spotifyPlaylistId is still the sample playlist (Spotify's "Today's Top Hits"). ` +
-				"Replace it with your own playlist URL.",
-		);
-	}
-	validateYoutubePlaylistId(youtubePlaylistId, where, errors);
+
+	const spotifyProblem = spotifyPlaylistProblem(raw.spotifyPlaylistId);
+	if (spotifyProblem) errors.push(`${where}.spotifyPlaylistId: ${spotifyProblem}`);
+
+	const youtubeProblem = youtubePlaylistProblem(raw.youtubePlaylistId);
+	if (youtubeProblem) errors.push(`${where}.youtubePlaylistId: ${youtubeProblem}`);
+
 	if (!Object.values(DIRECTION).includes(direction)) {
 		errors.push(`${where}.direction must be one of ${Object.values(DIRECTION).join(", ")}`);
 	}
 
 	return {
 		name: raw.name,
-		spotifyPlaylistId,
-		youtubePlaylistId,
+		spotifyPlaylistId: extractSpotifyPlaylistId(raw.spotifyPlaylistId),
+		youtubePlaylistId: extractYoutubePlaylistId(raw.youtubePlaylistId),
 		direction,
 		propagateDeletes: raw.propagateDeletes !== false,
 	};
@@ -121,12 +122,19 @@ export async function loadConfig({ configPath = "config.json", env = process.env
 	if (!Object.values(SPOTIFY_SOURCE).includes(spotifySource)) {
 		errors.push(`spotify.source must be one of ${Object.values(SPOTIFY_SOURCE).join(", ")}`);
 	}
-	// The public reader needs no credentials; the API reader cannot work without them.
-	if (spotifySource === SPOTIFY_SOURCE.API && !env.SPOTIFY_CLIENT_ID) {
-		errors.push("SPOTIFY_CLIENT_ID is not set (required for spotify.source \"api\")");
+	// Credentials come from the environment, or from the config file when the
+	// tool is handed to someone else preconfigured.
+	const googleClientId = env.GOOGLE_CLIENT_ID ?? raw.youtube?.clientId;
+	const googleClientSecret = env.GOOGLE_CLIENT_SECRET ?? raw.youtube?.clientSecret;
+	const spotifyClientId = env.SPOTIFY_CLIENT_ID ?? raw.spotify?.clientId;
+
+	if (spotifySource === SPOTIFY_SOURCE.API && !spotifyClientId) {
+		errors.push("No Spotify client id (SPOTIFY_CLIENT_ID or spotify.clientId), required for spotify.source \"api\"");
 	}
-	if (!env.GOOGLE_CLIENT_ID) errors.push("GOOGLE_CLIENT_ID is not set");
-	if (!env.GOOGLE_CLIENT_SECRET) errors.push("GOOGLE_CLIENT_SECRET is not set");
+	if (!googleClientId) errors.push("No Google client id (set GOOGLE_CLIENT_ID or youtube.clientId in config.json)");
+	if (!googleClientSecret) {
+		errors.push("No Google client secret (set GOOGLE_CLIENT_SECRET or youtube.clientSecret in config.json)");
+	}
 	if (!Array.isArray(raw.pairs) || raw.pairs.length === 0) errors.push("config.pairs must list at least one pair");
 
 	const pairs = (Array.isArray(raw.pairs) ? raw.pairs : []).map((pair, index) => validatePair(pair, index, errors));
@@ -157,16 +165,18 @@ export async function loadConfig({ configPath = "config.json", env = process.env
 	if (errors.length > 0) return fail(ERROR_CODE.CONFIG, `Invalid configuration:\n  - ${errors.join("\n  - ")}`);
 
 	return ok({
+		/** The parsed file as written, needed when reshaping it for someone else. */
+		raw,
 		dataDir: resolve(raw.dataDir ?? "./data"),
 		logLevel: env.LOG_LEVEL ?? raw.logLevel ?? "info",
 		spotify: {
 			source: spotifySource,
-			clientId: env.SPOTIFY_CLIENT_ID,
+			clientId: spotifyClientId,
 			redirectUri: env.SPOTIFY_REDIRECT_URI ?? raw.spotify?.redirectUri ?? SPOTIFY.DEFAULT_REDIRECT_URI,
 		},
 		youtube: {
-			clientId: env.GOOGLE_CLIENT_ID,
-			clientSecret: env.GOOGLE_CLIENT_SECRET,
+			clientId: googleClientId,
+			clientSecret: googleClientSecret,
 			redirectUri: env.GOOGLE_REDIRECT_URI ?? raw.youtube?.redirectUri ?? YOUTUBE.DEFAULT_REDIRECT_URI,
 			dailyUnits: raw.youtube?.dailyUnits ?? YOUTUBE.QUOTA.DAILY_UNITS,
 			dailySearchCalls: raw.youtube?.dailySearchCalls ?? YOUTUBE.QUOTA.DAILY_SEARCH_CALLS,

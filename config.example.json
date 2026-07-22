@@ -4,6 +4,12 @@
   "spotify": {
     "source": "public"
   },
+  "youtube": {
+    "clientId": "",
+    "clientSecret": "",
+    "dailyUnits": 10000,
+    "dailySearchCalls": 100
+  },
   "resolvers": ["ytmusic", "ytdata"],
   "matching": {
     "minScore": 0.62,
@@ -13,15 +19,11 @@
     "maxDeleteRatio": 0.25,
     "minDeletesAllowed": 5
   },
-  "youtube": {
-    "dailyUnits": 10000,
-    "dailySearchCalls": 100
-  },
   "pairs": [
     {
       "name": "main",
       "spotifyPlaylistId": "PASTE_YOUR_SPOTIFY_PLAYLIST_URL_HERE",
-      "youtubePlaylistId": "https://music.youtube.com/playlist?list=PLxxxxxxxxxxxxxxxxxxxxxxx",
+      "youtubePlaylistId": "PASTE_YOUR_YOUTUBE_MUSIC_PLAYLIST_URL_HERE",
       "direction": "to-youtube",
       "propagateDeletes": true
     }

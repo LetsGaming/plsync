@@ -111,6 +111,62 @@ node src/cli.js sync --dry-run
 Put your playlist IDs in `config.json` (URLs are fine, they get parsed). The Spotify playlist must
 be public — you can toggle that in the Spotify client without changing anything else about it.
 
+## Sharing it with other people
+
+They do not need a Google Cloud project. You keep yours; they click one consent
+screen. A Desktop-app OAuth client's "secret" is not confidential by design, so
+it can travel in the bundle.
+
+**Once, on your side.** Publish the app on the
+[Audience](https://console.cloud.google.com/auth/audience) page — Testing mode
+expires every tester weekly. Put your credentials into `config.json`:
+
+```json
+"youtube": { "clientId": "...", "clientSecret": "...", "dailyUnits": 2000 }
+```
+
+Then build the bundle rather than zipping the folder yourself:
+
+```bash
+node src/cli.js share --out plsync-share
+```
+
+It copies an allowlist of paths, writes a `config.json` carrying your
+credentials but placeholder playlists, then re-reads the result and deletes the
+whole thing if anything matching a token file, `.env` or `data/` made it in.
+That check exists because `data/tokens.youtube.json` holds a refresh token for
+*your* YouTube account — the client secret is a shared credential, but that file
+is account access.
+
+**On their side:**
+
+```bash
+npm install
+node src/cli.js setup
+```
+
+Two questions and a sign-in. They will see "Google hasn't verified this app";
+Advanced → continue is expected and permanent for an unverified personal tool.
+
+**On the client secret.** Google's own docs say a Desktop-app secret is
+"obviously not treated as a secret" — installed apps are assumed unable to keep
+one, which is why the client type exists. Sharing it with people is the designed
+use. Publishing it is not: the same page says keep it out of any public source
+tree. Someone holding it can spend your project's quota and show a consent
+screen bearing your app's name; they cannot touch your account, because client
+credentials grant nothing without a user's consent and tokens. Use a Cloud
+project dedicated to this tool, so the credential is scoped to something you can
+delete outright. Rotating means deleting the OAuth client and re-sharing.
+
+**What to know before doing this.** Quota belongs to the Cloud project, not the
+user, so everyone shares your 10,000 units a day. Seeding is what costs: a
+30-track first sync is ~1,500 units, so about six new people a day. After that a
+run costs roughly 4 units when nothing changed, and 50 friends idling is ~200
+units a day. Lowering `dailyUnits` per copy (2,000 above) stops one person's big
+import starving everyone. Unverified apps requesting sensitive scopes are capped
+at 100 users; past that you would need Google's compliance audit, which takes
+weeks and is not granted for the asking.
+
 ## Usage
 
 ```bash

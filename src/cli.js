@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { mkdir } from "node:fs/promises";
+import { cp, mkdir, readdir, rm } from "node:fs/promises";
+import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { createGoogleAuth } from "./auth/googleAuth.js";
@@ -10,14 +11,18 @@ import { createSpotifyPlaylistAdapter } from "./adapters/spotifyPlaylist.js";
 import { createSpotifyPublicAdapter } from "./adapters/spotifyPublicPlaylist.js";
 import { createYoutubePlaylistAdapter } from "./adapters/youtubePlaylist.js";
 import { extractSpotifyPlaylistId, loadConfig } from "./config.js";
-import { EXIT_CODE, PLATFORM, SPOTIFY_SOURCE, STORE } from "./constants.js";
+import { EXIT_CODE, PLATFORM, SPOTIFY_SOURCE, STORE, YOUTUBE } from "./constants.js";
 import { describeError } from "./core/result.js";
 import { describeTrack } from "./core/track.js";
 import { extractJsonIslands, parseEmbedPage } from "./adapters/spotifyPublicParse.js";
 import { createAuthorizedClient } from "./infra/authorizedClient.js";
 import { createHttpClient } from "./infra/httpClient.js";
+import { readJson, writeJson } from "./infra/jsonStore.js";
 import { createLogger } from "./infra/logger.js";
 import { createQuotaLedger } from "./infra/quotaLedger.js";
+import { createPrompt } from "./infra/prompt.js";
+import { createSetupService } from "./services/setupService.js";
+import { SHAREABLE_PATHS, buildSharedConfig, findForbidden } from "./services/shareService.js";
 import { createSyncService } from "./services/syncService.js";
 import { createLinkStore } from "./stores/linkStore.js";
 import { createSyncStateStore } from "./stores/syncStateStore.js";
@@ -30,12 +35,14 @@ import { createSyncStateStore } from "./stores/syncStateStore.js";
 const USAGE = `plsync - two-way Spotify <-> YouTube Music playlist sync
 
 Usage:
+  plsync setup                   first-run wizard (start here)
   plsync login spotify           authorise Spotify (PKCE, no client secret)
   plsync login youtube           authorise YouTube Data API
   plsync sync [options]          sync every configured pair
   plsync status                  show snapshot + cache stats
   plsync quota                   show today's YouTube budget
   plsync debug-embed <id>        dump what the public Spotify reader sees
+  plsync share [--out <dir>]     build a copy to hand to someone else
 
 Options:
   --pair <name>    only sync the named pair
@@ -246,6 +253,117 @@ async function commandDebugEmbed(playlistId, config, logger) {
 	return EXIT_CODE.OK;
 }
 
+/**
+ * Runs before config validation, because its whole job is producing a valid
+ * config. It only needs credentials, which may already be in the file.
+ */
+async function commandSetup(configPath, logger) {
+	const path = resolve(configPath ?? "config.json");
+	const prompt = createPrompt();
+
+	try {
+		const http = createHttpClient({ logger });
+		const dataDir = resolve("./data");
+		await mkdir(dataDir, { recursive: true, mode: STORE.DIR_MODE });
+
+		const readConfigFile = async () => {
+			const stored = await readJson(path, null);
+			return stored.ok ? stored.value : null;
+		};
+
+		const service = createSetupService({
+			prompt,
+			logger,
+			readConfigFile,
+			writeConfigFile: (value) => writeJson(path, value),
+			loginYoutube: async () => {
+				const saved = (await readConfigFile()) ?? {};
+				const auth = createGoogleAuth({
+					clientId: process.env.GOOGLE_CLIENT_ID ?? saved.youtube?.clientId,
+					clientSecret: process.env.GOOGLE_CLIENT_SECRET ?? saved.youtube?.clientSecret,
+					redirectUri:
+						process.env.GOOGLE_REDIRECT_URI ?? saved.youtube?.redirectUri ?? YOUTUBE.DEFAULT_REDIRECT_URI,
+					tokenStore: createTokenStore({ dataDir, platform: PLATFORM.YOUTUBE }),
+					http,
+					logger,
+				});
+				return auth.login();
+			},
+		});
+
+		const result = await service.run();
+		if (!result.ok) {
+			logger.error(describeError(result.error));
+			return EXIT_CODE.FAILURE;
+		}
+		return result.value.completed ? EXIT_CODE.OK : EXIT_CODE.USAGE;
+	} finally {
+		prompt.close();
+	}
+}
+
+/** Every file in a directory tree, as paths relative to its root. */
+async function listFiles(root, prefix = "") {
+	const entries = await readdir(join(root, prefix), { withFileTypes: true });
+	const found = [];
+	for (const entry of entries) {
+		const path = join(prefix, entry.name);
+		if (entry.isDirectory()) found.push(...(await listFiles(root, path)));
+		else found.push(path);
+	}
+	return found;
+}
+
+/**
+ * Copies an allowlist of paths plus a stripped config into a fresh directory,
+ * then re-reads the result and refuses to hand it over if anything sensitive
+ * slipped in. The check is worth its cost: the failure it guards against gives
+ * away your YouTube account.
+ */
+async function commandShare(config, logger, outDir) {
+	const source = process.cwd();
+	const target = resolve(outDir ?? "plsync-share");
+
+	if (!config.youtube.clientId || !config.youtube.clientSecret) {
+		logger.error("No Google credentials to share. Put them in config.json first (see README).");
+		return EXIT_CODE.USAGE;
+	}
+
+	await rm(target, { recursive: true, force: true });
+	await mkdir(target, { recursive: true });
+
+	for (const path of SHAREABLE_PATHS) {
+		try {
+			await cp(join(source, path), join(target, path), { recursive: true });
+		} catch {
+			logger.debug("nothing to copy", { path });
+		}
+	}
+	await writeJson(join(target, "config.json"), buildSharedConfig(config.raw ?? {}, {
+			credentials: {
+				clientId: config.youtube.clientId,
+				clientSecret: config.youtube.clientSecret,
+				redirectUri: config.youtube.redirectUri,
+			},
+			dailyUnits: config.youtube.dailyUnits,
+		}));
+
+	const offenders = findForbidden(await listFiles(target));
+	if (offenders.length > 0) {
+		await rm(target, { recursive: true, force: true });
+		logger.error(`Refusing to share: bundle contained ${offenders.join(", ")}. Nothing was written.`);
+		return EXIT_CODE.FAILURE;
+	}
+
+	logger.print(`\nBundle written to ${relative(source, target) || target}`);
+	logger.print("  includes: your Google client id and secret, and the sync code");
+	logger.print("  excludes: data/ (your tokens), .env, node_modules/, your playlists");
+	logger.print("\nZip it and send it. On their side:\n");
+	logger.print("  npm install");
+	logger.print("  node src/cli.js setup\n");
+	return EXIT_CODE.OK;
+}
+
 async function main(argv) {
 	let parsed;
 	try {
@@ -258,6 +376,7 @@ async function main(argv) {
 				log: { type: "string" },
 				"dry-run": { type: "boolean", default: false },
 				force: { type: "boolean", default: false },
+				out: { type: "string" },
 				help: { type: "boolean", default: false, short: "h" },
 			},
 		});
@@ -277,6 +396,10 @@ async function main(argv) {
 		process.loadEnvFile();
 	} catch {
 		// No .env file present: environment variables are expected to be set already.
+	}
+
+	if (command === "setup") {
+		return commandSetup(parsed.values.config, createLogger({ level: parsed.values.log ?? "info" }));
 	}
 
 	const config = await loadConfig({ configPath: parsed.values.config });
@@ -299,6 +422,8 @@ async function main(argv) {
 			});
 		case "status":
 			return commandStatus(config.value, logger);
+		case "share":
+			return commandShare(config.value, logger, parsed.values.out);
 		case "debug-embed":
 			return commandDebugEmbed(target, config.value, logger);
 		case "quota": {
