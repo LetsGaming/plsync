@@ -48,11 +48,28 @@ export function awaitRedirect({ redirectUri, timeoutMs = 300_000 }) {
 	});
 }
 
+/**
+ * Picks the browser-launch command for a platform. Pure, so the argument
+ * handling can be regression-tested without spawning anything.
+ *
+ * Windows deliberately avoids `cmd /c start`: cmd treats `&` as a command
+ * separator, so an OAuth URL gets truncated at the first query parameter and
+ * the provider rejects the request for missing parameters. rundll32 receives
+ * argv directly with no shell in between.
+ *
+ * @param {string} platform value of process.platform
+ * @param {string} url
+ * @returns {{ command: string, args: string[] }}
+ */
+export function browserCommand(platform, url) {
+	if (platform === "darwin") return { command: "open", args: [url] };
+	if (platform === "win32") return { command: "rundll32", args: ["url.dll,FileProtocolHandler", url] };
+	return { command: "xdg-open", args: [url] };
+}
+
 /** Best-effort convenience; the URL is always printed as well. */
 export function openBrowser(url) {
-	const command =
-		process.platform === "darwin" ? "open" : process.platform === "win32" ? "cmd" : "xdg-open";
-	const args = process.platform === "win32" ? ["/c", "start", "", url] : [url];
+	const { command, args } = browserCommand(process.platform, url);
 	try {
 		spawn(command, args, { stdio: "ignore", detached: true }).unref();
 	} catch {

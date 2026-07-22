@@ -45,7 +45,8 @@ export function createGoogleAuth({ clientId, clientSecret, redirectUri, tokenSto
 			state,
 		}).toString();
 
-		logger.print(`Open this URL to authorise YouTube:\n${authorizeUrl}`);
+		logger.print(`\nOpen this URL to authorise YouTube (copy the WHOLE line, it contains "&"):`);
+		logger.print(`${authorizeUrl}\n`);
 		openBrowser(authorizeUrl.toString());
 
 		const redirect = await awaitRedirect({ redirectUri });
@@ -54,7 +55,7 @@ export function createGoogleAuth({ clientId, clientSecret, redirectUri, tokenSto
 		const params = redirect.value;
 		if (params.get("state") !== state) return fail(ERROR_CODE.AUTH, "OAuth state mismatch; aborting");
 		if (params.has("error")) {
-			return fail(ERROR_CODE.AUTH, `Google denied authorisation: ${params.get("error")}`);
+			return fail(ERROR_CODE.AUTH, explainAuthError(params.get("error")));
 		}
 
 		const exchange = await http.request(YOUTUBE.TOKEN_URL, {
@@ -116,4 +117,30 @@ export function createGoogleAuth({ clientId, clientSecret, redirectUri, tokenSto
 	}
 
 	return { login, getAccessToken, invalidate };
+}
+
+/**
+ * Google's OAuth errors are terse and the two common ones have very different
+ * fixes, so the console link and the actual remedy are surfaced here rather
+ * than leaving the user to search for "access_denied".
+ *
+ * @param {string|null} code
+ * @returns {string}
+ */
+export function explainAuthError(code) {
+	if (code === "access_denied") {
+		return (
+			"Google refused: access_denied. An External app in Testing only admits accounts on its " +
+			"tester list. Open https://console.cloud.google.com/auth/audience and either click " +
+			'"Publish app" (recommended: no weekly expiry), or add your account under "Test users" ' +
+			"(note: test-user consent, refresh token included, expires after 7 days)."
+		);
+	}
+	if (code === "invalid_request") {
+		return (
+			"Google refused: invalid_request. Usually a truncated authorization URL - make sure the " +
+			"whole line was opened, including everything after the first '&'."
+		);
+	}
+	return `Google denied authorisation: ${code}`;
 }

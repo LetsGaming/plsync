@@ -79,15 +79,29 @@ once the project has an OAuth-compatible API enabled.
 4. **Create the client** — [Google Auth Platform → Clients](https://console.cloud.google.com/auth/clients)
    → *Create client* → application type **Desktop app**. (This used to live under *APIs & Services →
    Credentials*; Google moved it. Older guides will send you to a menu that no longer exists.)
-5. **Add the redirect URI** — `http://127.0.0.1:8889/callback` on that client.
+5. **Give your own account access** — [Google Auth Platform → Audience](https://console.cloud.google.com/auth/audience).
+   This step is not optional: an External app starts in *Testing*, and Testing rejects every account
+   that is not on the tester list — including yours. Skipping it produces
+   `Error 403: access_denied`. Pick one:
+   - **Publish app** (recommended). Removes the tester restriction permanently. Because the YouTube
+     scope is sensitive and your app is unverified, consent will show a "Google hasn't verified this
+     app" screen — click *Advanced → Go to PlSync (unsafe)*. That is expected for a personal tool
+     and the 100-user cap on unverified sensitive scopes is irrelevant for one person.
+   - **Add yourself under *Test users***. Works immediately with no warning screen, but a test
+     user's authorisation — refresh token included — expires **seven days** after consent, so a
+     scheduled sync stops working every week until you re-run `login youtube`.
 6. Copy the client ID and secret into `.env`.
 
-> **The 7-day trap.** An External app left in *Testing* expires every test user's authorisation
-> seven days after consent, refresh token included — so the sync silently stops working after a
-> week. Fix it on the [Audience](https://console.cloud.google.com/auth/audience) page: add yourself
-> under *Test users* if you accept re-authorising weekly, or click *Publish app* if you do not. The
-> YouTube scope is sensitive, so publishing shows an "unverified app" warning at consent. Click
-> through *Advanced → Go to app*; that is expected for a personal tool.
+> **Where do I set the redirect URI?** You don't — and this trips up almost everyone. A **Desktop
+> app** client has no redirect URI field, because Google accepts any `127.0.0.1` or `localhost`
+> redirect on any port for that client type automatically. The absence of the field is correct, not
+> a missing step.
+>
+> If you would rather configure it explicitly, create a **Web application** client instead. That
+> type does show *Authorised redirect URIs*; add `http://127.0.0.1:8889/callback` exactly, matching
+> `GOOGLE_REDIRECT_URI` in `.env`. Note that edits there can take anywhere from five minutes to a
+> few hours to apply, so a `redirect_uri_mismatch` right after saving is usually propagation delay
+> rather than a mistake. Desktop app avoids that class of problem entirely.
 
 ```bash
 node src/cli.js login youtube

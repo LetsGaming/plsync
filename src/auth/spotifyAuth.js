@@ -46,7 +46,8 @@ export function createSpotifyAuth({ clientId, redirectUri, tokenStore, http, log
 			scope: SPOTIFY.SCOPES.join(" "),
 		}).toString();
 
-		logger.print(`Open this URL to authorise Spotify:\n${authorizeUrl}`);
+		logger.print(`\nOpen this URL to authorise Spotify (copy the WHOLE line, it contains "&"):`);
+		logger.print(`${authorizeUrl}\n`);
 		openBrowser(authorizeUrl.toString());
 
 		const redirect = await awaitRedirect({ redirectUri });
