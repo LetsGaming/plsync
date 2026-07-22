@@ -27,7 +27,10 @@ writing through the YouTube Data API shows up in the YTM app, and Premium change
 **What the public reader gives up:** private playlists, and writing back to Spotify. There is no
 non-API mechanism for adding a track to a Spotify playlist, so the YouTube → Spotify direction has
 no free path at all. Set `spotify.source` to `"api"` if you later get Premium and the two-way engine
-comes back without further changes.
+comes back without further changes — that mode needs a client ID from the
+[Spotify developer dashboard](https://developer.spotify.com/dashboard) with
+`http://127.0.0.1:8888/callback` as the redirect URI (the IPv4 literal, not `localhost`, which
+Spotify stopped accepting in April 2025).
 
 **What it does not give up:** duration. The embed data carries millisecond durations, so the matcher
 keeps the signal that separates a radio edit from the album version.
@@ -62,12 +65,29 @@ cp config.example.json config.json
 cp .env.example .env
 ```
 
-Only Google credentials are needed in the default configuration. Console -> new project -> enable
-**YouTube Data API v3** -> Credentials -> OAuth client ID -> **Desktop app**, with
-`http://127.0.0.1:8889/callback` as an authorised redirect URI.
+Only Google credentials are needed in the default configuration. Each step below links straight to
+the page it refers to — the order matters, because the **Google Auth Platform** menu only appears
+once the project has an OAuth-compatible API enabled.
 
-> Leave the consent screen in *Testing* and the refresh token expires after 7 days. Publishing the
-> app fixes that; you click through an "unverified app" warning once.
+1. **Create a project** — [console.cloud.google.com/projectcreate](https://console.cloud.google.com/projectcreate)
+2. **Enable the API** — [YouTube Data API v3](https://console.cloud.google.com/apis/library/youtube.googleapis.com),
+   then click *Enable* with your new project selected in the top picker.
+3. **Configure the consent screen** — [Google Auth Platform → Branding](https://console.cloud.google.com/auth/branding).
+   A fresh project shows "not configured yet"; click *Get started* and run the four-step wizard.
+   Pick **External** as the audience — Internal only works inside a Workspace organisation, and the
+   choice is permanent for that project.
+4. **Create the client** — [Google Auth Platform → Clients](https://console.cloud.google.com/auth/clients)
+   → *Create client* → application type **Desktop app**. (This used to live under *APIs & Services →
+   Credentials*; Google moved it. Older guides will send you to a menu that no longer exists.)
+5. **Add the redirect URI** — `http://127.0.0.1:8889/callback` on that client.
+6. Copy the client ID and secret into `.env`.
+
+> **The 7-day trap.** An External app left in *Testing* expires every test user's authorisation
+> seven days after consent, refresh token included — so the sync silently stops working after a
+> week. Fix it on the [Audience](https://console.cloud.google.com/auth/audience) page: add yourself
+> under *Test users* if you accept re-authorising weekly, or click *Publish app* if you do not. The
+> YouTube scope is sensitive, so publishing shows an "unverified app" warning at consent. Click
+> through *Advanced → Go to app*; that is expected for a personal tool.
 
 ```bash
 node src/cli.js login youtube
